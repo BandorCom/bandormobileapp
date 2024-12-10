@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "749900378762",
+    "project_id": "testingbandor",
+    "storage_bucket": "testingbandor.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:749900378762:android:a53334c6fb091d3cef3373",
+        "android_client_info": {
+          "package_name": "com.test.bantor"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "749900378762-7nekv828hiqoqnneevg2vd5qo94jh9mt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.test.bantor",
+            "certificate_hash": "17335619ac859cdd19e00325136f18d597fd1541"
+          }
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCTtqeaxy1Q2rxLjHVaNU-Nyvr1MbjT3KU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "749900378762-oqnmgb818ftcrisdo6bn5jenbrusuukl.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.test.bantor"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

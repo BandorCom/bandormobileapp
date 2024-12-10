@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "498603330422",
+    "project_id": "chatbandor",
+    "storage_bucket": "chatbandor.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:498603330422:android:a96f4b9efe35e907878857",
+        "android_client_info": {
+          "package_name": "com.test.bantor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBmY52jqVJh27Ss3D42fXOejLQYGUtrpQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:498603330422:android:2dd3e9783d84064a878857",
+        "android_client_info": {
+          "package_name": "com.bator.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBmY52jqVJh27Ss3D42fXOejLQYGUtrpQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

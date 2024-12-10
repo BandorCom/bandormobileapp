@@ -1,0 +1,571 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:bator/data/api/api_service.dart';
+import 'package:bator/data/model/messages_specific_user_model.dart' as msum;
+import 'package:bator/data/model/messages_specific_user_on_event_message_sent_model.dart';
+import 'package:bator/data/model/messages_specific_user_parcelable.dart';
+import 'package:bator/main.dart';
+import 'package:bator/provider/messages_specific_user_provider.dart';
+import 'package:bator/provider/messages_specific_user_send_provider.dart';
+import 'package:bator/provider/preferences_provider.dart';
+import 'package:bator/ui/home_navigation_bar_page.dart';
+import 'package:bator/utils/result_state_helper.dart';
+import 'package:bator/widget/center_error.dart';
+import 'package:bator/widget/center_loading.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_chat_types/flutter_chat_types.dart' as types;
+import 'package:flutter_chat_ui/flutter_chat_ui.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:provider/provider.dart';
+import 'package:pusher_channels_flutter/pusher_channels_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+class MessagesSpecificUserPage extends StatefulWidget {
+  static const routeName = '/messages_specific_user_page';
+
+  final MessagesSpecificUserParcelable parcelable;
+
+  const MessagesSpecificUserPage({super.key, required this.parcelable});
+
+  @override
+  State<MessagesSpecificUserPage> createState() =>
+      _MessagesSpecificUserPageState();
+}
+
+class _MessagesSpecificUserPageState extends State<MessagesSpecificUserPage> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<ChatState> _chatKey = GlobalKey();
+
+  List<types.Message> _messages = [];
+  final List<types.Message> _messagesSendStatus = [];
+
+  final _user = const types.User(id: '82091008-a484-4a89-ae75-a22bf8d6f3ac');
+  final _user2 = const types.User(id: '82091008-a484-4a89-ae75-a22bf8d6f323');
+
+  late final PreferencesProvider _providerReadPref;
+  late final String _accessToken;
+
+  late final MessagesSpecificUserProvider _providerReadMessagesSpecific;
+  late final MessagesSpecificUserSendProvider _providerReadSendMessage;
+
+  var _isInitiationDone = false;
+  var _isFirstTimeFetchExecuted = false;
+
+  var _isLoadMessageWithPaginationFinish = true;
+  var _isLastPage = false;
+
+  var _isInputEnabled = true;
+
+  PusherChannelsFlutter pusher = PusherChannelsFlutter.getInstance();
+  final _apiKey = TextEditingController();
+  late final String _apiPrivateKey;
+  final _cluster = TextEditingController();
+  final _channelName = TextEditingController();
+  final _eventName = TextEditingController();
+
+  Future<void> initPlatformState() async {
+    void bandorPusher() {
+      _apiKey.text = dotenv.env['PUSHER_API_KEY'] ?? '';
+      _apiPrivateKey = dotenv.env['PUSHER_API_SECRET_KEY'] ?? '';
+      _cluster.text = dotenv.env['PUSHER_CLUSTER'] ?? '';
+      _channelName.text = dotenv.env['PUSHER_CHANNEL_NAME'] ?? '';
+      final newChannelName =
+          _channelName.text.replaceAll('{chatId}', widget.parcelable.chatId);
+      _channelName.text = newChannelName;
+      print('_channelName.text: ${_channelName.text}');
+      _eventName.text = dotenv.env['PUSHER_EVENT_NAME'] ?? '';
+    }
+
+    setState(() {
+      bandorPusher();
+    });
+  }
+
+  Future<void> subscription() async {
+    try {
+      await pusher.init(
+        apiKey: _apiKey.text,
+        cluster: _cluster.text,
+        onConnectionStateChange: onConnectionStateChange,
+        onError: onError,
+        onSubscriptionSucceeded: onSubscriptionSucceeded,
+        onEvent: onEvent,
+        onSubscriptionError: onSubscriptionError,
+        onDecryptionFailure: onDecryptionFailure,
+        onMemberAdded: onMemberAdded,
+        onMemberRemoved: onMemberRemoved,
+        onAuthorizer: onAuthorizer,
+      );
+      print('_channelName.text 2: ${_channelName.text}');
+      await pusher.subscribe(channelName: _channelName.text);
+      print('_channelName.text 3: ${_channelName.text}');
+      await pusher.connect();
+    } catch (e) {
+      print('messages_specific_user_page, subscription(), error: $e');
+    }
+  }
+
+  void log(String text) {
+    print("LOG: $text");
+  }
+
+  void onConnectionStateChange(dynamic currentState, dynamic previousState) {
+    print("Connection: $currentState");
+  }
+
+  void onError(String message, int? code, dynamic e) {
+    log("onError: $message\n|code: $code\n|exception: $e");
+  }
+
+  void onSubscriptionSucceeded(String channelName, dynamic data) {
+    log("onSubscriptionSucceeded: $channelName, data: $data");
+    final me = pusher.getChannel(channelName)?.me;
+    log("Me: $me");
+  }
+
+  void onEvent(PusherEvent event) {
+    log("onEvent: $event|");
+
+    try {
+      final onEventResponse =
+          MessagesSpecificUserOnEventMessageSentResponse.fromRawJson(
+        event.data.toString(),
+      );
+
+      log("onEvent, statusCode: 200");
+
+      if (onEventResponse.message != null) {
+        log("onEvent, onEventResponse.message != null");
+        if (onEventResponse.message!.userId !=
+            widget.parcelable.authorId) {
+          const uuid = Uuid();
+          _addMessageFromReceive(_textMessageReal(
+            authorId:  onEventResponse.message!.userId,
+            authorFirstName:  onEventResponse.message!.user.name,
+            createdAtMiliSecSinceEpoch:  onEventResponse.message!.createdAt.millisecondsSinceEpoch,
+            id:  uuid.v1(),
+            status:  types.Status.sending,
+            text:  onEventResponse.message!.message,
+          ));
+        }
+      }
+    } catch (e, stacktrace) {
+      log("onEvent, error: ${e.toString()}");
+      log("onEvent, stacktrace: $stacktrace");
+    }
+  }
+
+  void onSubscriptionError(String message, dynamic e) {
+    log("onSubscriptionError: $message Exception: $e");
+  }
+
+  void onDecryptionFailure(String event, String reason) {
+    log("onDecryptionFailure: $event reason: $reason");
+  }
+
+  void onMemberAdded(String channelName, PusherMember member) {
+    log("onMemberAdded: $channelName user: $member");
+  }
+
+  void onMemberRemoved(String channelName, PusherMember member) {
+    log("onMemberRemoved: $channelName user: $member");
+  }
+
+  dynamic onAuthorizer(String channelName, String socketId, dynamic options) {
+    print('channelName: $channelName');
+    print('socketId: $socketId');
+    print('options: $options');
+
+    return onAuthorizerBator(
+      channelName,
+      socketId,
+      options,
+    );
+  }
+
+  dynamic onAuthorizerBator(
+    String channelName,
+    String socketId,
+    dynamic options,
+  ) {
+    var channelData = '{"user_id": "${widget.parcelable.authorId.toString()}"}';
+    var key = utf8.encode(_apiPrivateKey);
+    var bytes = utf8.encode('$socketId:$channelName:$channelData');
+
+    var hmacSha256 = Hmac(sha256, key); // HMAC-SHA256
+    var digest = hmacSha256.convert(bytes);
+
+    print('channel_data: $channelData');
+    print('auth: ${_apiKey.text}:${digest.toString()}');
+
+    return {
+      'auth': '${_apiKey.text}:${digest.toString()}',
+      "channel_data": channelData,
+      "socket_id": socketId,
+      "channel_name": channelName,
+    };
+  }
+
+  @override
+  void initState() {
+    initPlatformState();
+    subscription();
+
+    currentChatId = widget.parcelable.chatId;
+
+    _providerReadPref = context.read<PreferencesProvider>();
+    _accessToken = _providerReadPref.accessToken;
+
+    _providerReadMessagesSpecific =
+        context.read<MessagesSpecificUserProvider>();
+
+    _providerReadMessagesSpecific.setAllValueToDefault();
+
+    Future.microtask(() async {
+      // Mengambil daftar pesan pengguna (yang sedang login) dengan
+      // semua pengguna yang terhubung
+      _providerReadMessagesSpecific.fetchMyMessagesWithSpecificUser(
+        _accessToken,
+        widget.parcelable.chatId,
+      );
+    });
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    if (currentRouteName != MessagesSpecificUserPage.routeName) {
+      pusher.unsubscribe(channelName: _channelName.text);
+      pusher.disconnect();
+    }
+    print('dispose()');
+    print('currentRouteName: $currentRouteName');
+    super.dispose();
+  }
+
+  Widget _buildMultiProvider(Widget Function(BuildContext context) builder) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (context) {
+            return MessagesSpecificUserSendProvider(
+              apiService: ApiService(),
+            );
+          },
+        ),
+      ],
+      builder: (context, _) => builder(context),
+    );
+  }
+
+  Widget _buildChat(BuildContext context) {
+    return _loadingListMessage(builder: (context, emptyState) {
+      _initiation(context);
+      _convertMessageFormatForFirstTime();
+      _handleOnReachEnd(context);
+      _handleMessageResponse(context);
+
+      print('_buildChat()');
+
+      return Chat(
+        key: _chatKey,
+        messages: _messages,
+        onSendPressed: _handleSendPressed,
+        user: types.User(id: widget.parcelable.authorId),
+        emptyState: emptyState,
+        inputOptions: InputOptions(enabled: _isInputEnabled),
+        showUserNames: true,
+        showUserAvatars: true,
+        onEndReached: _handleEndReached,
+        onEndReachedThreshold: 0.75,
+        isLastPage: _isLastPage,
+      );
+    });
+  }
+
+  /// inisiasi variabel yang perlu di inisasi pada tahap ini
+  /// misal perlu menunggu penerapan [_buildMultiProvider] terlebih dahulu
+  void _initiation(BuildContext context) {
+    if (!_isInitiationDone) {
+      _isInitiationDone = true;
+      _providerReadSendMessage =
+          context.read<MessagesSpecificUserSendProvider>();
+    }
+  }
+
+  /// konversi format pesan dari server ke dalam aplikasi
+  /// yang hanya dilakukan satu kali saat pertama kali membuka pesan
+  void _convertMessageFormatForFirstTime() {
+    if (!_isFirstTimeFetchExecuted) {
+      final providerMessagesSpecific =
+          context.read<MessagesSpecificUserProvider>();
+      final state = providerMessagesSpecific.state;
+      final listMessageWithSpecificUser =
+          providerMessagesSpecific.listMessageWithSpecificUser;
+
+      _isLastPage = providerMessagesSpecific.isLastPage;
+
+      if (state == ResultState.hasData) {
+        _isFirstTimeFetchExecuted = true;
+        print(
+          'MessagesSpecificUserPage, _convertMessageFormat(), listMessageWithSpecificUser.length: ${listMessageWithSpecificUser.length}',
+        );
+        const uuid = Uuid();
+        for (var i in listMessageWithSpecificUser) {
+          final textMessage = types.TextMessage(
+            author: types.User(id: i.user.id, firstName: i.user.name),
+            createdAt: i.user.createdAt.millisecondsSinceEpoch,
+            id: uuid.v1(),
+            text: i.message,
+          );
+          _messages.add(textMessage);
+        }
+
+        providerMessagesSpecific.setNewListMessageToEmpty();
+      }
+    }
+  }
+
+  Widget _loadingListMessage({
+    required Widget Function(
+      BuildContext context,
+      Widget? emptyState,
+    ) builder,
+  }) {
+    return Consumer<MessagesSpecificUserProvider>(
+      builder: (context, provider, _) {
+        final state = provider.state;
+        final message = provider.message;
+        final Widget? result;
+
+        print(
+            'messages_specific_user_page, _loadingListMessage(), state: $state');
+
+        if (state == ResultState.notStarted) {
+          result = const CenterLoading();
+        } else if (state == ResultState.loading) {
+          result = const CenterLoading();
+        } else if (state == ResultState.noData) {
+          result = CenterError(description: message);
+        } else if (state == ResultState.error) {
+          result = CenterError(description: message);
+        } else {
+          result = null;
+        }
+
+        return builder(context, result);
+      },
+    );
+  }
+
+  void _addMessageFromSend(types.Message message) {
+    WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
+      setState(() {
+        _messagesSendStatus.add(message);
+        _messages.insert(0, message);
+      });
+    });
+  }
+
+  void _addMessageFromReceive(types.Message message) {
+    log("_addMessageFromReceive, message");
+    setState(() {
+      log("_addMessageFromReceive, setState");
+      _messages.insert(0, message);
+    });
+  }
+
+  types.TextMessage _textMessageReal({
+    required String authorId,
+    String? authorFirstName,
+    required int createdAtMiliSecSinceEpoch,
+    required String id,
+    required types.Status status,
+    required String text,
+  }) {
+    return types.TextMessage(
+      author: types.User(id: authorId, firstName: authorFirstName),
+      createdAt: createdAtMiliSecSinceEpoch,
+      id: id,
+      text: text,
+      status: status,
+    );
+  }
+
+  types.TextMessage _test(types.Status status, Uuid uuid) {
+    final id = uuid.v1();
+    return types.TextMessage(
+      author: types.User(id: widget.parcelable.authorId),
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      id: id,
+      text: 'test',
+      status: status,
+    );
+  }
+
+  void _handleSendPressed(types.PartialText message) {
+    const uuid = Uuid();
+
+    // _addMessage(test(types.Status.delivered));
+    // _addMessage(test(types.Status.error));
+    // _addMessage(test(types.Status.seen));
+    // _addMessage(test(types.Status.sending));
+    // _addMessage(test(types.Status.sent));
+
+    final idTMR1 = uuid.v1();
+
+    // print('_handleSendPressed: ${_messages.first}');
+    // print('_handleSendPressed: ${_messages.first.type.name}');
+    // print('_handleSendPressed: ${(_messages.first as types.TextMessage).text}');
+
+    // _isInputEnabled = false;
+
+    // tambahkan pesan dengan status sedang mengirim atau loading
+    _addMessageFromSend(
+      _textMessageReal(
+        authorId:  widget.parcelable.authorId,
+        createdAtMiliSecSinceEpoch:  DateTime.now().millisecondsSinceEpoch,
+        id:  idTMR1,
+        status:  types.Status.sending,
+        text:  message.text,
+      ),
+    );
+  }
+
+  void _handleOnReachEnd(BuildContext context) {
+    final providerMessages = context.watch<MessagesSpecificUserProvider>();
+    final newList = providerMessages.newListMessageWithSpecificUser;
+    final isLastPage = providerMessages.isLastPage;
+
+    if (!_isLoadMessageWithPaginationFinish && newList.isNotEmpty) {
+      _changeLoadMessageWithPaginationStatus(newList, isLastPage);
+    }
+  }
+
+  _changeLoadMessageWithPaginationStatus(
+    List<msum.Datum> newList,
+    bool isLastPage,
+  ) {
+    final List<types.Message> messages = [];
+    const uuid = Uuid();
+
+    _isLastPage = isLastPage;
+
+    for (var i in newList) {
+      final textMessage = types.TextMessage(
+        author: types.User(id: i.user.id, firstName: i.user.name),
+        createdAt: i.user.createdAt.millisecondsSinceEpoch,
+        id: uuid.v1(),
+        text: i.message,
+      );
+      messages.add(textMessage);
+    }
+    _messages = [..._messages, ...messages];
+    messages.clear();
+    _providerReadMessagesSpecific.setNewListMessageToEmpty();
+    _isLoadMessageWithPaginationFinish = true;
+  }
+
+  void _handleMessageResponse(BuildContext context) {
+    final providerSendMessage =
+        context.watch<MessagesSpecificUserSendProvider>();
+    final state = providerSendMessage.state;
+    final message = providerSendMessage.message;
+    types.Status status = types.Status.sending;
+
+    print('messages_specific_user_page, _handleMessageResponse, state: $state');
+
+    if (_messagesSendStatus.isNotEmpty && state == ResultState.notStarted) {
+      WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
+        providerSendMessage.sendAndFetchMessageResponse(
+          token: _providerReadPref.accessToken,
+          chatId: widget.parcelable.chatId,
+          message: (_messagesSendStatus.first as types.TextMessage).text,
+          type: 'message',
+        );
+      });
+    }
+
+    if (state == ResultState.hasData) {
+      print('types.Status.sent');
+      status = types.Status.sent;
+      _changeMessageStatus(status);
+    } else if (state == ResultState.noData) {
+      status = types.Status.error;
+      _changeMessageStatus(status);
+    } else if (state == ResultState.error) {
+      status = types.Status.error;
+      _changeMessageStatus(status);
+    }
+  }
+
+  void _changeMessageStatus(types.Status status) {
+    _providerReadSendMessage.setAllValueToDefault();
+
+    final updatedMessage = _textMessageReal(
+      authorId: _messagesSendStatus.first.author.id,
+      authorFirstName: _messagesSendStatus.first.author.firstName,
+      createdAtMiliSecSinceEpoch: _messagesSendStatus.first.createdAt!,
+      id: _messagesSendStatus.first.id,
+      status:  status,
+      text:  (_messagesSendStatus.first as types.TextMessage).text,
+    );
+
+    final index = _messages
+        .indexWhere((element) => element.id == _messagesSendStatus.first.id);
+    WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
+      setState(() {
+        _isInputEnabled = true;
+        _messages[index] = updatedMessage;
+        _messagesSendStatus.removeAt(0);
+      });
+    });
+  }
+
+  Future<void> _handleEndReached() async {
+    if (_isLoadMessageWithPaginationFinish && !_isLastPage) {
+      final int? pageItems = _providerReadMessagesSpecific.pageItems;
+      if (pageItems != null) {
+        _isLoadMessageWithPaginationFinish = false;
+        print('message_specific_user_page, _handleEndReached()');
+        _providerReadMessagesSpecific.fetchMyMessagesWithSpecificUser(
+          _accessToken,
+          widget.parcelable.chatId,
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          setState(() {});
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    print('scaffoldkey: $_scaffoldKey');
+    return Scaffold(
+      key: _scaffoldKey,
+      body: SafeArea(
+        child: PopScope(
+          onPopInvoked: (_) {
+            currentRouteName = HomeNavigationBarPage.routeName;
+            currentChatId = '';
+          },
+          child: _buildMultiProvider(
+            (context) {
+              return _buildChat(context);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// For the testing purposes, you should probably use https://pub.dev/packages/uuid.
+String randomString() {
+  final random = Random.secure();
+  final values = List<int>.generate(16, (i) => random.nextInt(255));
+  return base64UrlEncode(values);
+}

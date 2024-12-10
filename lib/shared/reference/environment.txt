@@ -1,0 +1,8 @@
+#penggunaan layanan pusher (https://pusher.com/)
+PUSHER_API_KEY=444a41873278ba4a2f74
+PUSHER_API_SECRET_KEY=c34c42abd5bc8ad767f3
+PUSHER_CLUSTER=ap1
+PUSHER_CHANNEL_NAME=private-chat.{chatId}
+PUSHER_EVENT_NAME=message.sent
+#penggunaan layanan onesignal (https://dashboard.onesignal.com/)
+ONESIGNAL_ID=4434a307-21ee-4a3e-9fe4-93648e6b5e23
